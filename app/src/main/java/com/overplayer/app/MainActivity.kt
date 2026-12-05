@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
     private var mediaController by mutableStateOf<MediaController?>(null)
     private var tracks by mutableStateOf<List<AudioTrack>>(emptyList())
     private var libraryLoadJob: Job? = null
+    @Volatile private var hasLoadedLibrary = false
     private var audioPermission by mutableStateOf(false)
     private var micPermission by mutableStateOf(false)
     private var outputName by mutableStateOf("Phone speaker")
@@ -119,7 +120,7 @@ class MainActivity : ComponentActivity() {
             mediaObserverJob?.cancel()
             mediaObserverJob = lifecycleScope.launch {
                 delay(500)
-                if (audioPermission) loadTracks()
+                if (audioPermission) loadTracks(forceRefresh = true)
             }
         }
     }
@@ -139,7 +140,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            loadTracks()
+            loadTracks(forceRefresh = true)
         }
     }
     private val editMediaLauncher = registerForActivityResult(
@@ -157,7 +158,7 @@ class MainActivity : ComponentActivity() {
             }
             runCatching { contentResolver.update(track.uri, update, null, null) }
                 .onSuccess { changed ->
-                    if (changed > 0) loadTracks()
+                    if (changed > 0) loadTracks(forceRefresh = true)
                     else android.widget.Toast.makeText(this, "This file provider did not accept metadata changes", android.widget.Toast.LENGTH_LONG).show()
                 }
                 .onFailure {
@@ -206,7 +207,7 @@ class MainActivity : ComponentActivity() {
                 recognitionShareVersion = recognitionShareVersion,
                 clearRecognitionHistory = { PlayerDataStore(this).clearRecognitionHistory(); recognitionHistory = emptyList() },
                 outputName = outputName, bluetoothOutput = bluetoothOutput,
-                refreshTracks = { loadTracks() },
+                refreshTracks = { loadTracks(forceRefresh = true) },
                 requestDeleteTrack = { requestDeleteTrack(it) },
                 requestEditMetadata = { track, title, artist, album -> requestEditMetadata(track, title, artist, album) }
             )
@@ -286,14 +287,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun loadTracks() {
+    private fun loadTracks(forceRefresh: Boolean = false) {
         if (!audioPermission) return
-        libraryLoadJob?.cancel()
+        // Do not rescan the entire MediaStore on every onResume or while a scan is active.
+        if (!forceRefresh && (hasLoadedLibrary || libraryLoadJob?.isActive == true)) return
+        if (forceRefresh) libraryLoadJob?.cancel()
         libraryLoadJob = lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 runCatching { AudioLibrary.load(this@MainActivity) }.getOrDefault(emptyList())
             }
             tracks = loaded
+            hasLoadedLibrary = true
         }
     }
     private fun refreshOutput() {
@@ -324,7 +328,7 @@ class MainActivity : ComponentActivity() {
         audioPermission = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
         micPermission = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (::audioManager.isInitialized) refreshOutput()
-        if (audioPermission) loadTracks()
+        if (audioPermission && !hasLoadedLibrary && libraryLoadJob?.isActive != true) loadTracks()
         if (externalRecognitionPending) {
             externalRecognitionPending = false
             recognitionStatus = "Back in OverPlayer. If the song was identified, share its result to OverPlayer to add it to Recognition History."
@@ -338,7 +342,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Screen { LIBRARY, NOW_PLAYING, LYRICS, QUEUE, EQUALIZER, RECOGNITION, HISTORY, SEARCH, THEMES, FOLDERS, PLAYLISTS }
+private enum class Screen { LIBRARY, FOLDER_CONTENTS, NOW_PLAYING, LYRICS, QUEUE, EQUALIZER, RECOGNITION, HISTORY, SEARCH, THEMES, FOLDERS, PLAYLISTS }
 
 @Composable
 private fun OverPlayerRoot(
@@ -366,6 +370,7 @@ private fun OverPlayerRoot(
     var drawer by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var libraryTab by remember { mutableStateOf("Songs") }
+    var selectedFolder by remember { mutableStateOf("") }
     var librarySort by remember { mutableStateOf(prefs.getString("library_sort", "Title A-Z") ?: "Title A-Z") }
     var currentIndex by remember { mutableIntStateOf(0) }
     var hasSelectedTrack by remember { mutableStateOf(false) }
@@ -528,7 +533,19 @@ private fun OverPlayerRoot(
                 Screen.LIBRARY -> LibraryScreen(tracks, libraryTab, { libraryTab = it }, query, { query = it }, palette,
                     favorites, playCounts, recentIds, librarySort, { mode -> librarySort = mode; prefs.edit().putString("library_sort", mode).apply() },
                     { id -> toggleFavorite(id) }, { index, source -> playTrack(index, source) }, { navigate(Screen.SEARCH) },
+                    { folder -> selectedFolder = folder; navigate(Screen.FOLDER_CONTENTS) },
                     { drawer = true }, refreshTracks, audioPermission, requestAudio, requestDeleteTrack, requestEditMetadata)
+                Screen.FOLDER_CONTENTS -> FolderContentsScreen(
+                    folder = selectedFolder,
+                    allTracks = tracks,
+                    p = palette,
+                    favorites = favorites,
+                    onBack = { navigate(Screen.LIBRARY) },
+                    onFavorite = { id -> toggleFavorite(id) },
+                    onPlay = { index -> playTrack(index, tracks) },
+                    onDelete = requestDeleteTrack,
+                    onEditMetadata = requestEditMetadata
+                )
                 Screen.NOW_PLAYING -> NowPlayingScreen(trackTitle, trackArtist, activeTrack?.albumArtUri, playingNow, position, duration, palette,
                     onBack = { navigate(Screen.LIBRARY) }, onPlay = { if (playingNow) controller?.pause() else controller?.play() },
                     onNext = { controller?.seekToNextMediaItem() }, onPrevious = { controller?.seekToPreviousMediaItem() },
@@ -602,33 +619,37 @@ private fun LibraryScreen(
     tracks: List<AudioTrack>, selected: String, onSelected: (String) -> Unit, query: String, onQuery: (String) -> Unit,
     p: ThemePack, favorites: Set<Long>, playCounts: Map<Long, Int>, recentIds: List<Long>, sortMode: String, onSort: (String) -> Unit,
     onFavorite: (Long) -> Unit, onPlay: (Int, List<AudioTrack>) -> Unit,
-    onSearch: () -> Unit, onMenu: () -> Unit, onRefresh: () -> Unit, permission: Boolean, requestPermission: () -> Unit,
+    onSearch: () -> Unit, onOpenFolder: (String) -> Unit, onMenu: () -> Unit, onRefresh: () -> Unit, permission: Boolean, requestPermission: () -> Unit,
     onDelete: (AudioTrack) -> Unit, onEditMetadata: (AudioTrack, String, String, String) -> Unit
 ) {
     val tabs = listOf("Songs", "Folders", "Playlists", "Recently Added", "Favorites", "Recently Played", "Most Played")
-    val filteredBase = tracks.withIndex().filter { (_, t) ->
-        val match = if (selected == "Songs" && (query.contains("/") || query == "Unknown folder")) {
-            if (query == "Unknown folder") t.folderPath.isBlank() else t.folderPath.contains(query, true)
-        } else "${t.title} ${t.artist} ${t.album} ${t.folderPath}".contains(query, true)
-        match && (selected != "Favorites" || favorites.contains(t.id))
+    val filteredBase = remember(tracks, selected, query, favorites) {
+        tracks.withIndex().filter { (_, t) ->
+            val match = if (selected == "Songs" && (query.contains("/") || query == "Unknown folder")) {
+                if (query == "Unknown folder") t.folderPath.isBlank() else t.folderPath.contains(query, true)
+            } else "${t.title} ${t.artist} ${t.album} ${t.folderPath}".contains(query, true)
+            match && (selected != "Favorites" || favorites.contains(t.id))
+        }
     }
-    val filtered = when (selected) {
-        "Recently Played" -> filteredBase.filter { recentIds.contains(it.value.id) }
-            .sortedBy { pair -> recentIds.indexOf(pair.value.id) }
-        "Most Played" -> PlaybackStats.sortMostPlayed(
-            filteredBase.filter { (playCounts[it.value.id] ?: 0) > 0 }.map { it.value.id }, playCounts, recentIds
-        ).mapNotNull { id -> filteredBase.firstOrNull { it.value.id == id } }
-        "Recently Added" -> filteredBase.sortedByDescending { it.value.dateAddedSeconds }
-        else -> when (sortMode) {
-            "Title Z-A" -> filteredBase.sortedByDescending { it.value.title.lowercase() }
-            "Artist A-Z" -> filteredBase.sortedBy { it.value.artist.lowercase() }
-            "Album A-Z" -> filteredBase.sortedWith(compareBy({ it.value.album.lowercase() }, { it.value.title.lowercase() }))
-            "Longest first" -> filteredBase.sortedByDescending { it.value.duration }
-            "Shortest first" -> filteredBase.sortedBy { it.value.duration }
-            "Largest file" -> filteredBase.sortedByDescending { it.value.sizeBytes }
-            "Newest added" -> filteredBase.sortedByDescending { it.value.dateAddedSeconds }
-            "Oldest added" -> filteredBase.sortedBy { it.value.dateAddedSeconds }
-            else -> filteredBase.sortedBy { it.value.title.lowercase() }
+    val filtered = remember(filteredBase, selected, sortMode, playCounts, recentIds) {
+        when (selected) {
+            "Recently Played" -> filteredBase.filter { recentIds.contains(it.value.id) }
+                .sortedBy { pair -> recentIds.indexOf(pair.value.id) }
+            "Most Played" -> PlaybackStats.sortMostPlayed(
+                filteredBase.filter { (playCounts[it.value.id] ?: 0) > 0 }.map { it.value.id }, playCounts, recentIds
+            ).mapNotNull { id -> filteredBase.firstOrNull { it.value.id == id } }
+            "Recently Added" -> filteredBase.sortedByDescending { it.value.dateAddedSeconds }
+            else -> when (sortMode) {
+                "Title Z-A" -> filteredBase.sortedByDescending { it.value.title.lowercase() }
+                "Artist A-Z" -> filteredBase.sortedBy { it.value.artist.lowercase() }
+                "Album A-Z" -> filteredBase.sortedWith(compareBy({ it.value.album.lowercase() }, { it.value.title.lowercase() }))
+                "Longest first" -> filteredBase.sortedByDescending { it.value.duration }
+                "Shortest first" -> filteredBase.sortedBy { it.value.duration }
+                "Largest file" -> filteredBase.sortedByDescending { it.value.sizeBytes }
+                "Newest added" -> filteredBase.sortedByDescending { it.value.dateAddedSeconds }
+                "Oldest added" -> filteredBase.sortedBy { it.value.dateAddedSeconds }
+                else -> filteredBase.sortedBy { it.value.title.lowercase() }
+            }
         }
     }
     Column(Modifier.fillMaxSize().padding(bottom = 82.dp)) {
@@ -682,14 +703,16 @@ private fun LibraryScreen(
         }
         if (!permission) EmptyPanel("Access your music", "Allow audio access to scan songs stored on this device.", p, "Grant access", requestPermission)
         else if (selected == "Folders") {
-            val groups = tracks.map { it.folderPath.ifBlank { "Unknown folder" } }.distinct().sorted()
+            val folderCounts = remember(tracks) {
+                tracks.groupingBy { it.folderPath.ifBlank { "Unknown folder" } }.eachCount().toSortedMap()
+            }
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(groups) { group ->
-                    Row(Modifier.fillMaxWidth().clickable { onQuery(group); onSelected("Songs") }
+                items(folderCounts.keys.toList()) { group ->
+                    Row(Modifier.fillMaxWidth().clickable { onOpenFolder(group) }
                         .padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Folder, null, tint = p.accent)
                         Text(group, color = p.text, modifier = Modifier.padding(start = 12.dp).weight(1f))
-                        Text("${tracks.count { if (group == "Unknown folder") it.folderPath.isBlank() else it.folderPath == group }}", color=p.muted, fontSize=11.sp)
+                        Text("${folderCounts[group] ?: 0}", color=p.muted, fontSize=11.sp)
                         Icon(Icons.Default.ChevronRight, null, tint = p.muted)
                     }
                 }
@@ -1499,6 +1522,46 @@ private fun PlaylistManagerScreen(tracks: List<AudioTrack>, p: ThemePack, onPlay
             }) { Text("Add selected") } },
             dismissButton = { TextButton(onClick = { showAddTracks = false; selectedToAdd = emptySet() }) { Text("Cancel") } }
         )
+    }
+}
+
+@Composable
+private fun FolderContentsScreen(
+    folder: String,
+    allTracks: List<AudioTrack>,
+    p: ThemePack,
+    favorites: Set<Long>,
+    onBack: () -> Unit,
+    onFavorite: (Long) -> Unit,
+    onPlay: (Int) -> Unit,
+    onDelete: (AudioTrack) -> Unit,
+    onEditMetadata: (AudioTrack, String, String, String) -> Unit
+) {
+    val folderTracks = remember(allTracks, folder) {
+        allTracks.withIndex().filter { (_, track) ->
+            if (folder == "Unknown folder") track.folderPath.isBlank() else track.folderPath == folder
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(bottom = 82.dp)) {
+        ScreenHeader(folder.substringAfterLast('/').ifBlank { folder }, p, onBack = onBack)
+        Text("${folderTracks.size} tracks", color = p.muted, fontSize = 11.sp,
+            modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
+        if (folderTracks.isEmpty()) {
+            EmptyPanel("Folder is empty", "No playable audio files were found in this folder.", p, "Back to folders", onBack)
+        } else {
+            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                items(folderTracks, key = { it.value.id }) { indexed ->
+                    val track = indexed.value
+                    TrackRow(
+                        track, p, favorites.contains(track.id),
+                        { onFavorite(track.id) },
+                        { onPlay(indexed.index) },
+                        { onDelete(track) },
+                        { title, artist, album -> onEditMetadata(track, title, artist, album) }
+                    )
+                }
+            }
+        }
     }
 }
 
