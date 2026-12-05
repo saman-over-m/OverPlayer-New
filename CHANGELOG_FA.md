@@ -28,3 +28,9 @@
 - کارت Now Playing در بالای اکولایزر اکنون کاور واقعی آهنگ را با انیمیشن Crossfade نشان می‌دهد و آیکون پخش/مکث با وضعیت واقعی هماهنگ است.
 - ۲۲ متد تست موجود در چهار حوزه آمار پخش، پلی‌لیست، اکولایزر و LRC با Runner سبک محلی موفق اجرا شدند؛ اجرای Gradle و تست روی گوشی هنوز نیازمند محیط Android SDK است.
 - فایل‌های HTML طراحی تأییدشده بدون تغییر حفظ شدند.
+
+## Stage 3 — Songs / Recently Added responsiveness
+- Moved library filtering and sorting to Dispatchers.Default.
+- Added explicit loading state while the list is prepared.
+- Disabled per-row entrance/size animations in the large main track list to reduce composition work.
+- Added stable LazyColumn content types and cached track lookup by media ID for playback recompositions.

@@ -33,9 +33,11 @@ object PlaybackStats {
         .joinToString(",") { "${it.key}:${it.value}" }
 
     /** Higher play count first; ties are resolved by most recent play. */
-    fun sortMostPlayed(ids: List<Long>, counts: Map<Long, Int>, recentIds: List<Long>): List<Long> =
-        ids.sortedWith(compareByDescending<Long> { counts[it] ?: 0 }
-            .thenBy { recentIds.indexOf(it).let { index -> if (index < 0) Int.MAX_VALUE else index } })
+    fun sortMostPlayed(ids: List<Long>, counts: Map<Long, Int>, recentIds: List<Long>): List<Long> {
+        val recentRank = recentIds.withIndex().associate { it.value to it.index }
+        return ids.sortedWith(compareByDescending<Long> { counts[it] ?: 0 }
+            .thenBy { recentRank[it] ?: Int.MAX_VALUE })
+    }
 }
 
 

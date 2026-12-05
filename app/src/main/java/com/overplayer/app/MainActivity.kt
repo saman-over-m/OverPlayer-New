@@ -406,9 +406,11 @@ private fun OverPlayerRoot(
         PlaybackService.setVolumeBoost(volume.toInt())
     }
 
-    val activeTrack = controller?.currentMediaItem?.let { item ->
-        tracks.firstOrNull { it.id.toString() == item.mediaId }
-    } ?: if (hasSelectedTrack) tracks.getOrNull(currentIndex) else null
+    // Build the ID index once per library update. A linear firstOrNull() here ran
+    // on every root recomposition (including the 500 ms playback-position tick).
+    val trackById = remember(tracks) { tracks.associateBy { it.id } }
+    val activeTrack = controller?.currentMediaItem?.mediaId?.toLongOrNull()?.let(trackById::get)
+        ?: if (hasSelectedTrack) tracks.getOrNull(currentIndex) else null
     val trackTitle = controller?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() } ?: activeTrack?.title ?: "Nothing playing"
     val trackArtist = controller?.mediaMetadata?.artist?.toString()?.takeIf { it.isNotBlank() } ?: activeTrack?.artist ?: "Choose a song from Library"
     val playingNow = controller?.isPlaying ?: isPlaying
@@ -623,33 +625,53 @@ private fun LibraryScreen(
     onDelete: (AudioTrack) -> Unit, onEditMetadata: (AudioTrack, String, String, String) -> Unit
 ) {
     val tabs = listOf("Songs", "Folders", "Playlists", "Recently Added", "Favorites", "Recently Played", "Most Played")
-    val filteredBase = remember(tracks, selected, query, favorites) {
-        tracks.withIndex().filter { (_, t) ->
-            val match = if (selected == "Songs" && (query.contains("/") || query == "Unknown folder")) {
-                if (query == "Unknown folder") t.folderPath.isBlank() else t.folderPath.contains(query, true)
-            } else "${t.title} ${t.artist} ${t.album} ${t.folderPath}".contains(query, true)
-            match && (selected != "Favorites" || favorites.contains(t.id))
-        }
-    }
-    val filtered = remember(filteredBase, selected, sortMode, playCounts, recentIds) {
-        when (selected) {
-            "Recently Played" -> filteredBase.filter { recentIds.contains(it.value.id) }
-                .sortedBy { pair -> recentIds.indexOf(pair.value.id) }
-            "Most Played" -> PlaybackStats.sortMostPlayed(
-                filteredBase.filter { (playCounts[it.value.id] ?: 0) > 0 }.map { it.value.id }, playCounts, recentIds
-            ).mapNotNull { id -> filteredBase.firstOrNull { it.value.id == id } }
-            "Recently Added" -> filteredBase.sortedByDescending { it.value.dateAddedSeconds }
-            else -> when (sortMode) {
-                "Title Z-A" -> filteredBase.sortedByDescending { it.value.title.lowercase() }
-                "Artist A-Z" -> filteredBase.sortedBy { it.value.artist.lowercase() }
-                "Album A-Z" -> filteredBase.sortedWith(compareBy({ it.value.album.lowercase() }, { it.value.title.lowercase() }))
-                "Longest first" -> filteredBase.sortedByDescending { it.value.duration }
-                "Shortest first" -> filteredBase.sortedBy { it.value.duration }
-                "Largest file" -> filteredBase.sortedByDescending { it.value.sizeBytes }
-                "Newest added" -> filteredBase.sortedByDescending { it.value.dateAddedSeconds }
-                "Oldest added" -> filteredBase.sortedBy { it.value.dateAddedSeconds }
-                else -> filteredBase.sortedBy { it.value.title.lowercase() }
+    var filtered by remember { mutableStateOf<List<IndexedValue<AudioTrack>>>(emptyList()) }
+    var isFiltering by remember { mutableStateOf(true) }
+
+    // Large libraries must never be filtered/sorted on Android's UI thread.
+    // This also avoids the O(n²) lookup previously used by Most Played.
+    LaunchedEffect(tracks, selected, query, favorites, sortMode, playCounts, recentIds) {
+        if (selected == "Folders" || selected == "Playlists") {
+            filtered = emptyList()
+            isFiltering = false
+        } else {
+            isFiltering = true
+            val result = withContext(Dispatchers.Default) {
+                val base = tracks.withIndex().filter { (_, t) ->
+                    val match = if (selected == "Songs" && (query.contains("/") || query == "Unknown folder")) {
+                        if (query == "Unknown folder") t.folderPath.isBlank() else t.folderPath.contains(query, true)
+                    } else "${t.title} ${t.artist} ${t.album} ${t.folderPath}".contains(query, true)
+                    match && (selected != "Favorites" || favorites.contains(t.id))
+                }
+                when (selected) {
+                    "Recently Played" -> {
+                        val recentRank = recentIds.withIndex().associate { it.value to it.index }
+                        base.filter { recentRank.containsKey(it.value.id) }
+                            .sortedBy { recentRank[it.value.id] ?: Int.MAX_VALUE }
+                    }
+                    "Most Played" -> {
+                        val byId = base.associateBy { it.value.id }
+                        PlaybackStats.sortMostPlayed(
+                            base.filter { (playCounts[it.value.id] ?: 0) > 0 }.map { it.value.id },
+                            playCounts, recentIds
+                        ).mapNotNull { byId[it] }
+                    }
+                    "Recently Added" -> base.sortedByDescending { it.value.dateAddedSeconds }
+                    else -> when (sortMode) {
+                        "Title Z-A" -> base.sortedByDescending { it.value.title.lowercase() }
+                        "Artist A-Z" -> base.sortedBy { it.value.artist.lowercase() }
+                        "Album A-Z" -> base.sortedWith(compareBy({ it.value.album.lowercase() }, { it.value.title.lowercase() }))
+                        "Longest first" -> base.sortedByDescending { it.value.duration }
+                        "Shortest first" -> base.sortedBy { it.value.duration }
+                        "Largest file" -> base.sortedByDescending { it.value.sizeBytes }
+                        "Newest added" -> base.sortedByDescending { it.value.dateAddedSeconds }
+                        "Oldest added" -> base.sortedBy { it.value.dateAddedSeconds }
+                        else -> base.sortedBy { it.value.title.lowercase() }
+                    }
+                }
             }
+            filtered = result
+            isFiltering = false
         }
     }
     Column(Modifier.fillMaxSize().padding(bottom = 82.dp)) {
@@ -699,15 +721,17 @@ private fun LibraryScreen(
                     }
                 }
             }
-            Text("${filtered.size} tracks", color = p.muted, fontSize = 11.sp)
+            if (isFiltering) CircularProgressIndicator(modifier = Modifier.size(13.dp), color = p.accent, strokeWidth = 1.5.dp)
+            Text(if (isFiltering) "Loading…" else "${filtered.size} tracks", color = p.muted, fontSize = 11.sp)
         }
         if (!permission) EmptyPanel("Access your music", "Allow audio access to scan songs stored on this device.", p, "Grant access", requestPermission)
         else if (selected == "Folders") {
             val folderCounts = remember(tracks) {
                 tracks.groupingBy { it.folderPath.ifBlank { "Unknown folder" } }.eachCount().toSortedMap()
             }
+            val folderNames = remember(folderCounts) { folderCounts.keys.toList() }
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(folderCounts.keys.toList()) { group ->
+                items(folderNames, key = { it }, contentType = { "folder" }) { group ->
                     Row(Modifier.fillMaxWidth().clickable { onOpenFolder(group) }
                         .padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Folder, null, tint = p.accent)
@@ -721,11 +745,18 @@ private fun LibraryScreen(
         else if (selected == "Playlists") {
             PlaylistManagerScreen(tracks, p, { source, index -> onPlay(index, source) }, { onSelected("Songs") })
         }
+        else if (isFiltering) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 34.dp), horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.size(20.dp), color = p.accent, strokeWidth = 2.dp)
+                Text("Preparing your music…", color = p.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
+            }
+        }
         else if (filtered.isEmpty()) EmptyPanel("No music found", "Add audio files to your device or change your search.", p, "Refresh library", onRefresh)
         else LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(filtered, key = { it.value.id }) { pair ->
+            items(filtered, key = { it.value.id }, contentType = { "track" }) { pair ->
                 val track = pair.value
-                TrackRow(track, p, favorites.contains(track.id), { onFavorite(track.id) }, { onPlay(pair.index, tracks) }, { onDelete(track) }, { title, artist, album -> onEditMetadata(track, title, artist, album) })
+                TrackRow(track, p, favorites.contains(track.id), { onFavorite(track.id) }, { onPlay(pair.index, tracks) }, { onDelete(track) }, { title, artist, album -> onEditMetadata(track, title, artist, album) }, animateEntrance = false)
             }
         }
     }
