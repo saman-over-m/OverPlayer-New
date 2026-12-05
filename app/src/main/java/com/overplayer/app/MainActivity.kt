@@ -733,32 +733,23 @@ private fun LibraryScreen(
 
 @Composable
 private fun TrackRow(track: AudioTrack, p: ThemePack, favorite: Boolean, onFavorite: () -> Unit, onClick: () -> Unit,
-    onDelete: (() -> Unit)? = null, onEditMetadata: ((String, String, String) -> Unit)? = null) {
+    onDelete: (() -> Unit)? = null, onEditMetadata: ((String, String, String) -> Unit)? = null,
+    animateEntrance: Boolean = true) {
     var entered by remember(track.id) { mutableStateOf(false) }
     var editDialog by remember(track.id) { mutableStateOf(false) }
     var editTitle by remember(track.id) { mutableStateOf(track.title) }
     var editArtist by remember(track.id) { mutableStateOf(track.artist) }
     var editAlbum by remember(track.id) { mutableStateOf(track.album) }
-    LaunchedEffect(track.id) { entered = true }
-    AnimatedVisibility(
-        visible = entered,
-        enter = fadeIn(tween(260)) + slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it / 7 }
-    ) {
-    Row(Modifier.fillMaxWidth().animateContentSize(tween(180)).clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(listOf(p.accent.copy(.5f),p.second.copy(.35f)))), contentAlignment = Alignment.Center) {
-            if (track.albumArtUri != null) AsyncImage(model=track.albumArtUri, contentDescription="Album art", modifier=Modifier.fillMaxSize())
-            else Icon(Icons.Default.MusicNote, null, tint = p.text, modifier = Modifier.size(25.dp))
+    if (animateEntrance) {
+        LaunchedEffect(track.id) { entered = true }
+        AnimatedVisibility(
+            visible = entered,
+            enter = fadeIn(tween(260)) + slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it / 7 }
+        ) {
+            TrackRowContent(track, p, favorite, onFavorite, onClick, onDelete, onEditMetadata, { editDialog = true })
         }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(track.title, color = p.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(track.artist, color = p.muted, fontSize = 12.sp, maxLines = 1)
-        }
-        Text(formatDuration(track.duration), color = p.muted, fontSize = 11.sp)
-        IconButton(onClick = onFavorite) { Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (favorite) p.accent else p.muted) }
-        IconButton(onClick = onClick) { Icon(Icons.Default.PlayArrow, "Play", tint = p.text) }
-        if (onEditMetadata != null) IconButton(onClick = { editDialog = true }) { Icon(Icons.Default.Edit, "Edit song information", tint = p.muted) }
-        if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Default.DeleteOutline, "Delete from device", tint = p.muted) }
-    }
+    } else {
+        TrackRowContent(track, p, favorite, onFavorite, onClick, onDelete, onEditMetadata, { editDialog = true }, animateSize = false)
     }
     if (editDialog) {
         AlertDialog(
@@ -775,6 +766,30 @@ private fun TrackRow(track: AudioTrack, p: ThemePack, favorite: Boolean, onFavor
             confirmButton = { TextButton(onClick = { editDialog = false; onEditMetadata?.invoke(editTitle, editArtist, editAlbum) }) { Text("Continue") } },
             dismissButton = { TextButton(onClick = { editDialog = false }) { Text("Cancel") } }
         )
+    }
+}
+
+@Composable
+private fun TrackRowContent(
+    track: AudioTrack, p: ThemePack, favorite: Boolean, onFavorite: () -> Unit, onClick: () -> Unit,
+    onDelete: (() -> Unit)?, onEditMetadata: ((String, String, String) -> Unit)?,
+    openEditDialog: () -> Unit, animateSize: Boolean = true
+) {
+    val rowModifier = if (animateSize) Modifier.fillMaxWidth().animateContentSize(tween(180)) else Modifier.fillMaxWidth()
+    Row(rowModifier.clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(52.dp).clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(listOf(p.accent.copy(.5f),p.second.copy(.35f)))), contentAlignment = Alignment.Center) {
+            if (track.albumArtUri != null) AsyncImage(model=track.albumArtUri, contentDescription="Album art", modifier=Modifier.fillMaxSize())
+            else Icon(Icons.Default.MusicNote, null, tint = p.text, modifier = Modifier.size(25.dp))
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(track.title, color = p.text, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(track.artist, color = p.muted, fontSize = 12.sp, maxLines = 1)
+        }
+        Text(formatDuration(track.duration), color = p.muted, fontSize = 11.sp)
+        IconButton(onClick = onFavorite) { Icon(if (favorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder, "Favorite", tint = if (favorite) p.accent else p.muted) }
+        IconButton(onClick = onClick) { Icon(Icons.Default.PlayArrow, "Play", tint = p.text) }
+        if (onEditMetadata != null) IconButton(onClick = openEditDialog) { Icon(Icons.Default.Edit, "Edit song information", tint = p.muted) }
+        if (onDelete != null) IconButton(onClick = onDelete) { Icon(Icons.Default.DeleteOutline, "Delete from device", tint = p.muted) }
     }
 }
 
@@ -1537,28 +1552,46 @@ private fun FolderContentsScreen(
     onDelete: (AudioTrack) -> Unit,
     onEditMetadata: (AudioTrack, String, String, String) -> Unit
 ) {
-    val folderTracks = remember(allTracks, folder) {
-        allTracks.withIndex().filter { (_, track) ->
-            if (folder == "Unknown folder") track.folderPath.isBlank() else track.folderPath == folder
+    var folderTracks by remember(folder) { mutableStateOf<List<IndexedValue<AudioTrack>>>(emptyList()) }
+    var isLoading by remember(folder) { mutableStateOf(true) }
+
+    // Filtering a large library is CPU work; keep it off Android's main/UI thread.
+    LaunchedEffect(allTracks, folder) {
+        isLoading = true
+        folderTracks = withContext(Dispatchers.Default) {
+            allTracks.mapIndexedNotNull { index, track ->
+                val belongs = if (folder == "Unknown folder") track.folderPath.isBlank() else track.folderPath == folder
+                if (belongs) IndexedValue(index, track) else null
+            }
         }
+        isLoading = false
     }
+
     Column(Modifier.fillMaxSize().padding(bottom = 82.dp)) {
         ScreenHeader(folder.substringAfterLast('/').ifBlank { folder }, p, onBack = onBack)
-        Text("${folderTracks.size} tracks", color = p.muted, fontSize = 11.sp,
-            modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
-        if (folderTracks.isEmpty()) {
-            EmptyPanel("Folder is empty", "No playable audio files were found in this folder.", p, "Back to folders", onBack)
+        if (isLoading) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), color = p.accent, strokeWidth = 2.dp)
+                Text("Loading folder…", color = p.muted, fontSize = 11.sp, modifier = Modifier.padding(start = 10.dp))
+            }
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(folderTracks, key = { it.value.id }) { indexed ->
-                    val track = indexed.value
-                    TrackRow(
-                        track, p, favorites.contains(track.id),
-                        { onFavorite(track.id) },
-                        { onPlay(indexed.index) },
-                        { onDelete(track) },
-                        { title, artist, album -> onEditMetadata(track, title, artist, album) }
-                    )
+            Text("${folderTracks.size} tracks", color = p.muted, fontSize = 11.sp,
+                modifier = Modifier.padding(start = 20.dp, bottom = 10.dp))
+            if (folderTracks.isEmpty()) {
+                EmptyPanel("Folder is empty", "No playable audio files were found in this folder.", p, "Back to folders", onBack)
+            } else {
+                LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                    items(folderTracks, key = { it.value.id }) { indexed ->
+                        val track = indexed.value
+                        TrackRow(
+                            track, p, favorites.contains(track.id),
+                            { onFavorite(track.id) },
+                            { onPlay(indexed.index) },
+                            { onDelete(track) },
+                            { title, artist, album -> onEditMetadata(track, title, artist, album) },
+                            animateEntrance = false
+                        )
+                    }
                 }
             }
         }
