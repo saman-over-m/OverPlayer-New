@@ -136,7 +136,7 @@ class PlaybackService : MediaSessionService() {
         // Create each Android AudioEffect independently. One unsupported effect must
         // never prevent the other effects from being attached to this audio session.
         equalizer = runCatching { Equalizer(0, sessionId) }.getOrNull()
-        val eqHasControl = runCatching { equalizer?.hasControl == true }.getOrDefault(false)
+        val eqHasControl = runCatching { equalizer?.hasControl() == true }.getOrDefault(false)
         val eqEnabled = eqHasControl && runCatching { equalizer?.enabled = effectsEnabled }.isSuccess
         equalizerStatus = when {
             equalizer == null -> "unsupported"
@@ -147,7 +147,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         bassBoost = runCatching { BassBoost(0, sessionId) }.getOrNull()
-        val bassHasControl = runCatching { bassBoost?.hasControl == true }.getOrDefault(false)
+        val bassHasControl = runCatching { bassBoost?.hasControl() == true }.getOrDefault(false)
         val bassEnabled = bassHasControl && runCatching { bassBoost?.enabled = effectsEnabled }.isSuccess
         bassBoostStatus = when {
             bassBoost == null -> "unsupported"
@@ -158,7 +158,7 @@ class PlaybackService : MediaSessionService() {
         }
 
         loudnessEnhancer = runCatching { LoudnessEnhancer(sessionId) }.getOrNull()
-        val loudnessHasControl = runCatching { loudnessEnhancer?.hasControl == true }.getOrDefault(false)
+        val loudnessHasControl = runCatching { loudnessEnhancer?.hasControl() == true }.getOrDefault(false)
         val loudnessConfigured = loudnessHasControl && runCatching {
             loudnessEnhancer?.setTargetGain(volumeBoostGainMb())
             loudnessEnhancer?.enabled = volumeBoostPercent > 100
@@ -305,9 +305,9 @@ class PlaybackService : MediaSessionService() {
 
     private fun setEffectsEnabledInternal(enabled: Boolean) {
         effectsEnabled = enabled
-        val eqHasControl = runCatching { equalizer?.hasControl == true }.getOrDefault(false)
+        val eqHasControl = runCatching { equalizer?.hasControl() == true }.getOrDefault(false)
         val eqOk = eqHasControl && runCatching { equalizer?.enabled = enabled }.isSuccess
-        val bassHasControl = runCatching { bassBoost?.hasControl == true }.getOrDefault(false)
+        val bassHasControl = runCatching { bassBoost?.hasControl() == true }.getOrDefault(false)
         val bassOk = bassHasControl && runCatching { bassBoost?.enabled = enabled }.isSuccess
         equalizerStatus = when {
             equalizer == null && activeAudioSessionId <= 0 -> "waiting"
@@ -334,7 +334,7 @@ class PlaybackService : MediaSessionService() {
 
         val eq = equalizer
         if (eq != null) {
-            val hasControl = runCatching { eq.hasControl }.getOrDefault(false)
+            val hasControl = runCatching { eq.hasControl() }.getOrDefault(false)
             val applied = hasControl && runCatching {
                 val range = eq.bandLevelRange
                 val hardwareFrequencies = (0 until eq.numberOfBands.toInt()).map { band ->
@@ -356,7 +356,7 @@ class PlaybackService : MediaSessionService() {
 
         val bass = bassBoost
         if (bass != null) {
-            val hasControl = runCatching { bass.hasControl }.getOrDefault(false)
+            val hasControl = runCatching { bass.hasControl() }.getOrDefault(false)
             val applied = hasControl && runCatching { bass.setStrength((bassBoostPercent * 10).coerceIn(0, 1000).toShort()) }.isSuccess
             bassBoostStatus = when {
                 !hasControl -> "no_control"
