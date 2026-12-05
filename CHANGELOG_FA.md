@@ -34,3 +34,14 @@
 - Added explicit loading state while the list is prepared.
 - Disabled per-row entrance/size animations in the large main track list to reduce composition work.
 - Added stable LazyColumn content types and cached track lookup by media ID for playback recompositions.
+
+## مرحله ۱۳ — بازسازی یکپارچه طراحی صفحات
+- بازسازی پوسته مشترک، پس‌زمینه چندلایه، سربرگ‌ها، کارت‌ها و ردیف‌های آهنگ بر اساس مرجع‌های HTML تأییدشده.
+- بازطراحی Library، تب‌ها، فولدرها، صفحه محتوای فولدر، پلی‌لیست‌ها، Search، Now Playing و Mini Player.
+- بازطراحی Lyrics با کارت بازگشت به Now Playing، کنترل Karaoke، ترجمه اختیاری، تغییر اندازه متن، Retry و اطلاعات منبع.
+- بازطراحی Playing Queue با کارت آهنگ جاری، Up Next، مرتب‌سازی Drag & Drop و حذف واقعی آیتم از صف.
+- بازطراحی Equalizer با کارت Now Playing، کنترل قبلی/بعدی، هفت Preset، گروه‌بندی باندها و کنترل‌های Bass/Volume.
+- بازطراحی Theme Picker با پیش‌نمایش هر ۱۶ تم و منوی همبرگری با گروه‌های Playback و Discover.
+- بازطراحی Music Recognition و Recognition History بدون ادعای اضافه شدن موتور مستقل تشخیص موسیقی.
+- حفظ بهینه‌سازی‌های ضدهنگ Stage 2 و Stage 3؛ جست‌وجوی Search و فولدر نیز در پس‌زمینه انجام می‌شود.
+- جزئیات و محدودیت‌های اعتبارسنجی در `DESIGN-IMPLEMENTATION-QA-FA.md` ثبت شده‌اند.
