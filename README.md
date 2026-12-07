@@ -1,15 +1,13 @@
-# OverPlayer — Android source
+# OverPlayer — Stage 15 Android source
 
-Native Android music player built with Kotlin and Jetpack Compose. Minimum supported Android version: API 33 (Android 13); intended to support Android 13 and later.
+Native Android music player built with Kotlin and Jetpack Compose. Minimum supported Android version: API 33 (Android 13).
 
-The source includes local MediaStore library management, playlists, favorites and listening statistics, MediaSession playback, playback-state restoration, lyrics lookup/cache, equalizer controls, themes and the approved HTML design references.
+Stage 15 aligns the native Compose screens with the nine approved HTML design references while preserving the stable Stage 3 playback and library engine. The approved HTML references are kept unchanged in `design-reference/approved-html/`.
 
 ## Build
 
-Use the included GitHub Actions workflow (`.github/workflows/android-build.yml`) to run unit tests and assemble the debug APK. See `BUILD-ON-GITHUB-FA.md` for the Persian build instructions.
+Use the GitHub Actions workflow at `.github/workflows/android-build.yml`. It runs `testDebugUnitTest` and `assembleDebug` using JDK 17, Gradle 8.9 and Android SDK 35. See `BUILD-ON-GITHUB-FA.md` for Persian instructions.
 
-This ZIP is a source package, not a prebuilt APK. A successful full Android Gradle build and on-device test must still be confirmed by GitHub Actions and real Android devices.
+## Stage 15 change and verification status
 
-## Current audit notes
-
-See `STAGE-12-AUDIT-FIX-QA-FA.md` for the latest deep-audit fixes and verification limits. Independent in-app music fingerprint recognition is intentionally deferred; the current external recognition handoff remains unchanged.
+The unapproved Home / Library / Search / Queue bottom navigation bar from Stage 14 has been removed. The hamburger drawer and persistent Mini Player remain in place. The approved HTML references are preserved, but a pixel-level Compose comparison, full Gradle build, and on-device test have not been completed in this environment. GitHub Actions and real-device validation are still required.

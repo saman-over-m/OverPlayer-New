@@ -1,37 +1,38 @@
-# OverPlayer — سورس مرحله ۱۳
+# OverPlayer — Stage 15: پیاده‌سازی طراحی‌های تأییدشده
 
-این بسته ادامه مستقیم سورس مرحله سوم رفع هنگ است. هدف مرحله ۱۳، پیاده‌سازی یکپارچه طراحی‌های HTML تأییدشده در صفحات واقعی اندروید است؛ در کنار حفظ بهینه‌سازی‌های عملکردی Songs، Recently Added و Folders.
+این بسته نسخهٔ Stage 15 رابط اندروید OverPlayer است. مبنای عملکرد آن سورس پایدار Stage 3 است؛ Stage 13 مبنای این بسته نیست.
 
-## صفحات و قابلیت‌ها
+## چه چیزی تغییر کرده؟
 
-- Library: Songs، Folders، Playlists، Recently Added، Favorites، Recently Played و Most Played
-- فیلتر و مرتب‌سازی کتابخانه در پس‌زمینه، ردیف‌های آهنگ کارت‌محور و منوی عملیات هر آهنگ
-- فولدرها و صفحه محتوای مستقل هر فولدر با جست‌وجو و پخش
-- Now Playing با سه چیدمان، Visualizer، Shuffle، Repeat و ژست کشیدن رو به پایین
-- Mini Player سراسری با زمان و نوار پیشرفت
-- OverLyrics با جست‌وجوی آنلاین، کش محلی، LRC در صورت موجود بودن، Karaoke Sync و ترجمه اختیاری زیر متن اصلی
-- Playing Queue با کارت آهنگ جاری، Up Next، Drag & Drop، حذف آیتم و Clear Queue
-- Equalizer هفت‌باند و ۳۱‌باند، هفت Preset، Bass Boost و Volume Boost تا ۱۵۰ درصد
-- Search، ۱۶ تم سراسری، منوی همبرگری و Recognition History
+- فایل‌های HTML مرجع حفظ شده‌اند؛ تطبیق دیداری نهایی رابط Native روی گوشی هنوز باید انجام شود.
+- Library با هفت تب، جست‌وجو، فولدرها، پلی‌لیست‌ها، Recently Added، Favorites، Recently Played و Most Played.
+- Now Playing با سه چیدمان، کاور متحرک، Visualizer، کنترل‌های پخش و Mini Player سراسری.
+- Lyrics، ترجمه، Karaoke و هشدار نبود LRC زمان‌بندی‌شده.
+- Queue با نمایش آهنگ‌های بعدی، جابه‌جایی، Play next، حذف و تأیید پاک‌کردن صف بدون توقف آهنگ جاری.
+- Equalizer هفت‌باند و ۳۱‌باند با شبکه عمودی، Bass Boost و Volume Boost.
+- Search، منوی همبرگری، ۱۶ تم، Recognition و History.
 
-## نکته درباره Music Recognition
+## محافظت از عملکرد
 
-مسیر فعلی شناسایی از برنامه خارجی Shazam یا Google استفاده می‌کند و نتیجه با Share به OverPlayer ذخیره می‌شود. موتور مستقل تشخیص اثرانگشت صوتی در این مرحله اضافه نشده است.
+توابع اصلی اسکن کتابخانه، اتصال کنترلر و پخش موسیقی از Stage 3 حفظ شده‌اند. فایل PlaybackService و سایر فایل‌های موتور پخش تغییر نکرده‌اند. اصلاحات ضدهنگ فیلتر و مرتب‌سازی در پس‌زمینه نیز باقی مانده‌اند.
 
-## ساخت APK با GitHub Actions
+## بررسی تطبیق طراحی
 
-1. محتویات ZIP را در ریشه مخزن GitHub آپلود/جایگزین کن؛ پوشه‌های `.github/` و `app/` باید مستقیماً در ریشه مخزن باشند.
-2. از بخش **Actions** گردش‌کار **OverPlayer Android Build** را اجرا کن.
-3. گردش‌کار `testDebugUnitTest` و سپس `assembleDebug` را اجرا می‌کند.
-4. فقط پس از سبز شدن کامل اجرا، Artifact با نام `OverPlayer-debug-apk` را دریافت کن.
+- نوار ناوبری اضافه Home / Library / Search / Queue حذف شده است.
+- منوی همبرگری و Mini Player ثابت حفظ شده‌اند.
+- فایل‌های HTML مرجع بدون تغییر حفظ شده‌اند؛ این به‌تنهایی اثبات‌کننده تطبیق کامل UI نیست.
+- جزئیات و محدودیت‌های بررسی در `DESIGN-FIDELITY-CHECK-FA.md` آمده است.
 
-راهنمای کامل: `BUILD-ON-GITHUB-FA.md`.
+## ساخت APK
 
-## اعتبارسنجی
+1. محتویات ZIP را مستقیماً در ریشه مخزن GitHub جایگزین کنید؛ `.github/`، `app/`، `settings.gradle.kts` و `build.gradle.kts` باید در ریشه باشند.
+2. از بخش **Actions** گردش‌کار **OverPlayer Android Build** را اجرا کنید.
+3. پس از موفقیت `testDebugUnitTest` و `assembleDebug`، Artifact با نام `OverPlayer-debug-apk` را دریافت کنید.
 
-- فایل‌های مرجع HTML در `design-reference/approved-html/` حفظ شده‌اند.
-- بررسی نحوی اولیه Kotlin انجام شده و خطای parser گزارش نشده است.
-- Android SDK و Gradle در محیط فعلی نصب نیستند؛ کامپایل واقعی Android/Compose، اجرای تست‌های Gradle و تست روی گوشی هنوز تأیید نشده‌اند.
-- قبل از نصب، نتیجه کامل GitHub Actions را بررسی کن و سپس صفحات را روی گوشی Android 13 و Android 16 آزمایش کن.
+راهنمای فارسی: `BUILD-ON-GITHUB-FA.md`.
 
-گزارش طراحی و محدودیت‌ها: `DESIGN-IMPLEMENTATION-QA-FA.md`.
+## وضعیت تأیید
+
+این مرحله فقط حذف نوار ناوبری اضافه و اصلاح مستندات را تأیید می‌کند؛ تطبیق کامل همه صفحات، کامپایل و تست دستگاه تأیید نشده‌اند.
+
+این بسته سورس است، نه APK آماده. در محیط فعلی Android SDK و Gradle نصب نیست؛ بنابراین کامپایل Gradle و تست روی گوشی انجام نشده‌اند. تا سبز شدن GitHub Actions و مشاهده روی گوشی، نسخه تأیید نهایی محسوب نمی‌شود.
