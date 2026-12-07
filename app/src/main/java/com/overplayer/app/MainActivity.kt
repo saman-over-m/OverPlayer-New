@@ -1495,6 +1495,7 @@ private fun QueueScreen(
                     .clickable { onPlay(index) }.padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.DragHandle, "Drag to reorder", tint = if (dragOffset != 0f) p.accent else p.muted,
                         modifier = Modifier.size(24.dp).pointerInput(track.id, index, queue.size) {
+                            var dragged = 0f
                             detectDragGestures(onDragEnd = {
                                 val delta = (dragged / with(density) { 68.dp.toPx() }).let { kotlin.math.round(it).toInt() }
                                 val targetDisplay = (upNext.indexOfFirst { it.index == index } + delta).coerceIn(upNext.indices)
@@ -1511,7 +1512,11 @@ private fun QueueScreen(
                                     dragOffset = 0f
                                     settleOffset.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 650f))
                                 }
-                            }, onDrag = { change, amount -> change.consume(); dragOffset += amount.y })
+                            }, onDrag = { change, amount ->
+                                change.consume()
+                                dragged += amount.y
+                                dragOffset += amount.y
+                            })
                         })
                     Box(Modifier.padding(start = 7.dp).size(48.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(approvedTrackArtColors(track.id)))) {
                         if (track.albumArtUri != null) AsyncImage(model = track.albumArtUri, contentDescription = "Album cover", modifier = Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
@@ -1834,7 +1839,7 @@ private fun HistoryScreen(p: ThemePack, records: List<RecognitionRecord>, onClea
             if (records.isNotEmpty()) TextButton(onClick = onClear) { Text("Clear all", color = p.accent, fontSize = 9.sp) }
         })
         if (records.isEmpty()) EmptyPanel("No recognized songs yet", "Songs you identify will appear here, grouped by date.", p, "Back to recognition", onBack)
-        else LazyColumn(contentPadding = PaddingValues(horizontal = 19.dp, bottom = 22.dp)) {
+        else LazyColumn(contentPadding = PaddingValues(start = 19.dp, end = 19.dp, bottom = 22.dp)) {
             dateGroups.forEach { (date, itemsForDate) ->
                 item(key = "date_$date") {
                     Text(date.uppercase(), color = p.accent, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
@@ -1929,7 +1934,7 @@ private fun SearchScreen(tracks: List<AudioTrack>, query: String, onQuery: (Stri
                 }
             }
             if (recentQueries.isEmpty()) Text("Your recent searches will appear here.", color = p.muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
-            else LazyColumn(contentPadding = PaddingValues(horizontal = 19.dp, bottom = 20.dp)) {
+            else LazyColumn(contentPadding = PaddingValues(start = 19.dp, end = 19.dp, bottom = 20.dp)) {
                 items(recentQueries, key = { it }) { term ->
                     val matchedTrack = remember(tracks, term) {
                         tracks.firstOrNull { track -> track.title.equals(term, true) || track.artist.equals(term, true) || track.album.equals(term, true) }
@@ -1962,7 +1967,7 @@ private fun SearchScreen(tracks: List<AudioTrack>, query: String, onQuery: (Stri
             }
             if (filtering) Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.TopCenter) { CircularProgressIndicator(color = p.accent, modifier = Modifier.padding(28.dp)) }
             else if (found.isEmpty()) EmptyPanel("No results found", "Try another song, artist or album name.", p, "Clear search", { onQuery("") })
-            else LazyColumn(contentPadding = PaddingValues(horizontal = 19.dp, bottom = 24.dp)) {
+            else LazyColumn(contentPadding = PaddingValues(start = 19.dp, end = 19.dp, bottom = 24.dp)) {
                 itemsIndexed(found, key = { _, pair -> pair.value.id }) { visibleIndex, pair ->
                     Box(Modifier.fillMaxWidth()) {
                         TrackRow(pair.value, p, favorites.contains(pair.value.id), { onFavorite(pair.value.id) }, { onPlay(pair.index) }, { onDelete(pair.value) }, animateEntrance = visibleIndex < 8, entranceDelayMillis = visibleIndex * 32L)
@@ -2018,7 +2023,7 @@ private fun ThemeScreen(p: ThemePack, selected: String, onSelect:(String)->Unit,
 
 @Composable
 private fun NavigationDrawer(p: ThemePack, onClose:()->Unit, onNavigate:(Screen)->Unit) {
-    Box(Modifier.fillMaxSize().background(Color(0x8803040B).clickable(onClick = onClose)) , contentAlignment = Alignment.CenterStart) {
+    Box(Modifier.fillMaxSize().background(Color(0x8803040B)).clickable(enabled = true, onClick = { onClose() }) , contentAlignment = Alignment.CenterStart) {
         AnimatedVisibility(visible = true, enter = slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { -it } + fadeIn(tween(180))) {
             Column(Modifier.fillMaxHeight().fillMaxWidth(.68f).widthIn(max = 250.dp)
                 .background(Brush.linearGradient(listOf(p.surface, p.bg, p.bg)))
